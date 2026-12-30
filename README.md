@@ -1,14 +1,17 @@
 # Desk Rocket Lander
 
-A 2D rocket landing simulator in Python. It shows guidance, navigation, and
-control (GNC) ideas in one small program:
+A 2D rocket landing simulator in Python, with an optional camera overlay mode.
+It shows guidance, navigation, and control (GNC) ideas in one small program:
 
 - 2D point-mass flight physics with thrust, gravity, and wind gusts.
 - Two PID controllers (one for horizontal position, one for vertical speed).
-- OpenCV HSV tracking of the pad and the rocket from a rendered camera image.
+- OpenCV HSV tracking of the pad/marker and the rocket.
 - A 1D Kalman filter on each axis to estimate position and speed.
 - A smart go-around (wave-off) rule that aborts a bad landing approach.
+- Waypoint routes with target locking, plus a trajectory check (trail vs route).
 - CSV telemetry logging and a log analyzer.
+- A pseudo-3D HUD and, in camera mode, a shaded rocket, flame glow, smoke
+  puffs, and flight trails drawn on top of a live webcam frame.
 
 The screen uses a pseudo-3D HUD. The computer vision tracker does not read the
 HUD. It reads a separate off-screen image, so the display art never breaks the
@@ -18,7 +21,7 @@ tracking.
 
 | File | Purpose |
 | --- | --- |
-| `main.py` | Game loop, physics, PIDs, Kalman filter, CV tracker, go-around logic, logging, and rendering. |
+| `main.py` | Game loop, physics, PIDs, Kalman filter, CV tracker, go-around logic, logging, rendering, camera overlay, waypoints, smoke, and trajectory check. |
 | `analyze_log.py` | Reads `flight_log.csv` and prints landing rates and errors, grouped by KF, CV, and noise settings. |
 | `tests/test_smoke.py` | Headless smoke tests (unittest, dummy SDL video driver). |
 | `requirements.txt` | Pinned Python packages used by the project. |
@@ -31,6 +34,7 @@ tracking.
 - Python 3.10 or newer.
 - Windows, Linux, or macOS with a display. The CV debug window needs OpenCV GUI
   support (included in `opencv-python`).
+- Optional: a webcam for camera mode (built-in camera at index 0 by default).
 
 Tested with Python 3.14.2 on Windows and these packages:
 
@@ -82,6 +86,18 @@ Tested with Python 3.14.2 on Windows and these packages:
    python main.py
    ```
 
+   To use another camera, or a video file as a fake camera:
+
+   ```powershell
+   $env:ROCKET_CAMERA = "1"          # webcam index
+   $env:ROCKET_CAMERA = "demo.mp4"   # video file
+   python main.py
+   ```
+
+   ```bash
+   ROCKET_CAMERA=1 python main.py
+   ```
+
 5. Optional: after a few flights, summarize the log:
 
    ```bash
@@ -104,6 +120,10 @@ Tested with Python 3.14.2 on Windows and these packages:
 | `N` | Toggle wind on or off. |
 | `S` | Toggle sensor noise on or off. |
 | `M` | Toggle random start positions on or off. |
+| `K` | Toggle camera overlay mode on or off. |
+| Left click | Add a waypoint at the mouse position. |
+| Right click | Remove the last waypoint. |
+| `X` | Clear all waypoints. |
 
 Close the game window or press the window close button to quit.
 
@@ -115,7 +135,9 @@ Close the game window or press the window close button to quit.
 step of `DT = 1/60` s. Each frame runs these stages in order:
 
 ```
-input events and keybinds
+input events and keybinds (keys, mouse waypoints)
+        |
+camera read (camera mode only): fit frame -> marker detect -> lock target x
         |
 wind model (random gusts + G key)
         |
@@ -127,13 +149,15 @@ Kalman update (both axes, with the measurement noise setting)
         |
 state select (KF estimate, or smoothed vision, or raw state)
         |
-guidance: autopilot (go-around check, PID) or manual keys
+guidance: autopilot (waypoint route, go-around check, PID) or manual keys
         |
 physics step + walls + ground contact + landing check + CSV log
         |
-CV camera image (off-screen surface) -> OpenCV tracker -> pixel smoothing
+CV sensor image (off-screen surface) -> OpenCV tracker -> pixel smoothing
         |
-display render (HUD scene, reticle, text panel, telemetry bars) -> flip
+trajectory check (camera mode): blue trail pixels vs the planned route
+        |
+display render (sim HUD scene, or camera view + overlay) -> flip
         |
 optional OpenCV debug window
 ```
@@ -142,14 +166,64 @@ Key design points:
 
 - **Two images, one state.** The CV tracker looks at a dedicated off-screen
   surface (`sensor`). The player sees a different, richer render (`screen`).
-  This lets the HUD change without moving the tracker.
-- **CV-safe colors.** The rocket hull is bright white with low saturation, and
-  the pad is vivid green. The CV masks use exactly those ranges.
-- **Cached art.** Background, pad, shadow, HUD panels, and glow sprites are
-  built once and reused every frame to keep the frame rate light.
-- **Separate random streams.** Visual effects (flame flicker, embers) use a
-  private `random.Random(1337)` generator. Physics, wind, and noise use the
-  global `random` generator, so visuals never change a flight.
+  This lets the HUD and the detailed rocket art change without moving the
+  tracker.
+- **CV-safe colors.** The CV rocket is bright white with low saturation, and
+  the pad/marker is vivid green. The CV masks use exactly those ranges.
+- **Cached art.** Background, pad, shadow, HUD panels, glow sprites, smoke
+  puffs, and the rocket sprite are built once and reused every frame to keep
+  the frame rate light.
+- **Separate random streams.** Visual effects (flame flicker, embers, smoke)
+  use a private `random.Random(1337)` generator. Physics, wind, and noise use
+  the global `random` generator, so visuals never change a flight.
+
+### Camera overlay mode
+
+Press `K` to turn camera mode on or off. Press `K` again to return to the
+simulated sky view. If the camera cannot be opened, the game stays in the
+simulated view and the HUD shows `Camera not found - sim view`.
+
+In camera mode:
+
+- The webcam frame is letterboxed into the 800x600 window (no stretching).
+- The same tracker runs on the camera frame plus the drawn trail and CV
+  rocket. The robot does not read the HUD.
+- **Pad marker locking:** put a green marker (tape, card, or paper) on the
+  desk. The tracker finds the largest green contour and locks the landing
+  target x to its center. If the marker leaves the frame, the last locked x is
+  held. If there is no marker yet, the last waypoint is used, then the screen
+  center.
+- The display shows the real frame plus: the shaded rocket, flame glow, smoke
+  puffs near the ground, blue past-flight trails (up to 60), the current
+  trail, the red planned route, a cyan crosshair at the locked target, the
+  HUD panels, and a `N TEST FLIGHTS / M LANDED` badge.
+- The physics ground line is fixed at `GROUND_Y = 540`. Put the marker and
+  the desk edge near the lower part of the camera view.
+
+Note: camera mode was tested with synthetic frames (a fake desk, green
+marker, and the CV rocket). It was not tested with real webcam hardware or
+real lighting yet. Thresholds may need tuning on the real desk.
+
+### Waypoints and target locking
+
+- Left click adds a waypoint (x, y) in screen pixels: first click is the first
+  gate, then the next, and so on. Right click removes the last one. `X`
+  clears the list.
+- In camera mode the last waypoint also acts as the pad target when no green
+  marker is locked.
+- With autopilot on, the rocket flies to each gate in order (`x` aims at the
+  gate, the vertical loop keeps the normal descent rate) and moves to the
+  next gate when it passes the gate height, or when it is inside a 16x22 px
+  box around the gate. After the last gate it lands on the target.
+- The HUD shows `WP: current/total`. The planned route is the red line from
+  the flight start, through the gates, to the target.
+
+### Trajectory detection
+
+In camera mode, every fourth frame the tracker masks blue trail pixels
+(HSV `98..115, 90..255, 120..255`) on the camera sensor image. It then
+measures the distance from each detected trail point to the nearest segment
+of the planned route and shows the mean in the HUD as `DEV: n.n px`.
 
 ### Physics
 
@@ -178,7 +252,8 @@ Each step applies:
 The rocket touches down when `y + 25 >= GROUND_Y`. The result is `LANDED` when
 all three are true, otherwise `CRASHED`:
 
-- On the pad: `|x - PAD_X| <= 70`.
+- On the pad: `|x - target x| <= 70`. The target x is `PAD_X` in the simulated
+  view, or the locked camera marker / last waypoint in camera mode.
 - Upright: `|angle| < 0.25` rad.
 - Slow: `|vy| < 120` and `|vx| < 60` px/s.
 
@@ -229,8 +304,8 @@ estimated on each axis with real acceleration as input:
 
 `detect_pad_and_rocket_cv` converts the camera image from RGB to HSV and finds:
 
-- **Pad:** green mask, HSV `(45..88, 75..255, 75..255)`, largest contour with
-  area above 100 px. Pad center is the middle of its bounding box.
+- **Pad/marker:** green mask, HSV `(45..88, 75..255, 75..255)`, largest contour
+  with area above 100 px. Pad center is the middle of its bounding box.
 - **Rocket:** white mask, HSV `(0..180, 0..50, 210..255)`, with the top 145
   rows cleared (sky stars). Largest contour with area from 50 to 2500 px.
 
@@ -254,7 +329,7 @@ The file is created with a header on the first write.
 | `estimator` | 1 = Kalman estimator on, 0 = off. |
 | `wind_enabled` | 1 = wind on, 0 = off. |
 | `sensor_noise` | 1 = sensor noise on, 0 = off. |
-| `final_dx_from_pad` | Final x minus pad x, in pixels. |
+| `final_dx_from_pad` | Final x minus target x, in pixels. |
 | `final_vx` | Final horizontal speed, px/s. |
 | `final_vy` | Final vertical speed, px/s. |
 | `final_angle_deg` | Final tilt in degrees. |
@@ -277,7 +352,7 @@ Run the tests from the project root with the virtual environment active:
 python -m unittest discover -s tests -v
 ```
 
-The 9 tests cover:
+The 24 tests cover:
 
 - **PID** - proportional output, output clamp, integral clamp, and reset.
 - **Kalman filter** - position converges to a constant measurement, speed
@@ -285,6 +360,15 @@ The 9 tests cover:
 - **Rocket reset** - fixed start state (position, speed, angle, trail, status).
 - **Vision tracker** - the CV code locks the pad center and the rocket center
   on the camera image; the HUD render does not break the lock.
+- **Camera mode** - letterbox fitting for 4:3 and wide frames, green marker
+  detection, a full camera-frame pipeline run (marker + rocket locked), and a
+  feed without a device returning `None`.
+- **Trajectory** - route deviation math (zero on the path, known offsets,
+  empty inputs), blue trail pixel detection, and no false trail on a dark
+  frame.
+- **Rendering** - rocket sprite builds with alpha, smoke spawns on low thrust
+  and fully fades, route/crosshair/rocket draw, camera scene and flight badge
+  draw.
 - **Flight log** - header is written once, rows round-trip through CSV, and
   `analyze_log.summarize_rows` gives correct counts, win rate, and mean pad
   error.

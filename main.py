@@ -653,7 +653,7 @@ def _hd_draw_pad(surf):
         pygame.draw.line(surf, (92, 108, 136), (x, y), (x, y - 9), 2)
 
 
-def hd_scene(screen, stars, rocket, thrust_cmd, go_around_active, wind_ax, wind_enabled):
+def hd_scene(screen, stars, rocket, thrust_cmd, go_around_active, wind_ax, wind_enabled, waypoints=None, pad_target_x=None, route_start=None):
     if "bg" not in _HD:
         _HD["bg"] = _hd_build_background(stars)
         _HD["warm"] = [_hd_glow(r, (150, 72, 20)) for r in (18, 26, 36)]
@@ -661,6 +661,13 @@ def hd_scene(screen, stars, rocket, thrust_cmd, go_around_active, wind_ax, wind_
         _HD["amber"] = _hd_glow(9, (170, 110, 20))
     screen.blit(_HD["bg"], (0, 0))
     ms = pygame.time.get_ticks()
+
+    target_x = float(PAD_X if pad_target_x is None else pad_target_x)
+    for tr in _PAST_TRAILS:
+        if len(tr) >= 2:
+            pygame.draw.lines(screen, (40, 78, 132), False, tr, 1)
+    if waypoints:
+        draw_route(screen, waypoints, route_start, (target_x, GROUND_Y - ROCKET_HALF_HEIGHT))
 
     if wind_enabled and abs(wind_ax) > 1.0:
         direction = 1 if wind_ax > 0 else -1
@@ -687,7 +694,9 @@ def hd_scene(screen, stars, rocket, thrust_cmd, go_around_active, wind_ax, wind_
         col = _lerp_color((16, 30, 54), (110, 200, 255), k * k)
         pygame.draw.line(screen, col, trail[i - 1], trail[i], 1 + int(2 * k))
 
-    _hd_lander(screen, rocket, thrust_cmd, go_around_active, ms)
+    draw_target_crosshair(screen, target_x, PAD_TOP_Y)
+    draw_smoke(screen)
+    draw_rocket_real(screen, rocket, thrust_cmd, go_around_active, ms)
 
 
 def _hd_lander(screen, rocket, thrust_cmd, go_around_active, ms):
@@ -831,6 +840,376 @@ def hd_telemetry(screen, font_small, rocket, thrust_cmd, go_around_active):
     screen.blit(font_small.render(f"{alt:3.0f}", True, WHITE), (23, 382))
 
 
+# --- 3. Camera overlay, realistic rocket, smoke, waypoints, and trajectory check ---
+CAMERA_SOURCE_RAW = os.environ.get("ROCKET_CAMERA", "0")
+_PAST_TRAILS = []
+_SMOKE = []
+_SMOKE_PUFFS = None
+_ROCKET_SPRITE = None
+_GLOW_CACHE = {}
+_COUNTER_CACHE = None
+ROUTE_COLOR = (235, 82, 82)
+
+
+def _parse_camera_source(raw):
+    raw = str(raw).strip()
+    if raw.isdigit():
+        return int(raw)
+    return raw
+
+
+class CameraFeed:
+    """Thin wrapper around cv2.VideoCapture. Returns None when there is no feed."""
+
+    def __init__(self, source=0):
+        self.source = source
+        self.cap = cv2.VideoCapture(source)
+        if not self.cap.isOpened():
+            self.cap.release()
+            self.cap = None
+
+    def is_open(self):
+        return self.cap is not None
+
+    def read(self):
+        if self.cap is None:
+            return None
+        ok, frame = self.cap.read()
+        if not ok or frame is None:
+            return None
+        return frame
+
+    def close(self):
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+
+
+def fit_frame_to_screen(frame_bgr):
+    """Letterbox a camera frame (BGR) into the 800x600 screen without stretching."""
+    h, w = frame_bgr.shape[:2]
+    if w <= 0 or h <= 0:
+        return np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    scale = min(WIDTH / float(w), HEIGHT / float(h))
+    nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
+    resized = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    canvas = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    ox, oy = (WIDTH - nw) // 2, (HEIGHT - nh) // 2
+    canvas[oy:oy + nh, ox:ox + nw] = resized
+    return canvas
+
+
+def bgr_to_surface(canvas_bgr):
+    rgb = cv2.cvtColor(canvas_bgr, cv2.COLOR_BGR2RGB)
+    return pygame.image.frombuffer(rgb.tobytes(), (WIDTH, HEIGHT), "RGB").copy()
+
+
+def detect_marker_x(canvas_bgr):
+    """Find the green desk marker in a camera frame. Returns its center x or None."""
+    hsv = cv2.cvtColor(canvas_bgr, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, np.array([45, 90, 90]), np.array([88, 255, 255]))
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    largest = max(contours, key=cv2.contourArea)
+    if cv2.contourArea(largest) < 60:
+        return None
+    x, y, w, h = cv2.boundingRect(largest)
+    return float(x + w / 2.0)
+
+
+def detect_trail_points(surface, max_points=300):
+    """Detect blue trail pixels in a rendered/camera frame. Returns up to max_points."""
+    arr = pygame.surfarray.array3d(surface).transpose(1, 0, 2)
+    hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
+    mask = cv2.inRange(hsv, np.array([98, 90, 120]), np.array([115, 255, 255]))
+    ys, xs = np.nonzero(mask)
+    n = len(xs)
+    if n == 0:
+        return []
+    step = max(1, n // max_points)
+    return [(float(xs[i]), float(ys[i])) for i in range(0, n, step)]
+
+
+def _point_segment_dist(px, py, ax, ay, bx, by):
+    vx, vy = bx - ax, by - ay
+    l2 = vx * vx + vy * vy
+    if l2 <= 1e-9:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / l2))
+    return math.hypot(px - (ax + t * vx), py - (ay + t * vy))
+
+
+def polyline_deviation(points, path):
+    """Mean and max distance (px) from points to a polyline. Returns (mean, max, n)."""
+    if not points or len(path) < 2:
+        return (0.0, 0.0, 0)
+    total = 0.0
+    worst = 0.0
+    for px, py in points:
+        best = 1e9
+        for i in range(1, len(path)):
+            d = _point_segment_dist(px, py, path[i - 1][0], path[i - 1][1], path[i][0], path[i][1])
+            if d < best:
+                best = d
+        total += best
+        if best > worst:
+            worst = best
+    return (total / len(points), worst, len(points))
+
+
+def draw_route(screen, waypoints, start, target, color=ROUTE_COLOR):
+    """Draw the planned route: start arrow, numbered waypoint gates, then target."""
+    pts = []
+    if start is not None:
+        pts.append((float(start[0]), float(start[1])))
+    pts.extend((float(w[0]), float(w[1])) for w in waypoints)
+    if target is not None:
+        pts.append((float(target[0]), float(target[1])))
+    if len(pts) < 2:
+        return
+    for i in range(1, len(pts)):
+        pygame.draw.line(screen, color, pts[i - 1], pts[i], 1)
+    for gx, gy in waypoints:
+        ix, iy = int(gx), int(gy)
+        pygame.draw.circle(screen, color, (ix, iy), 8, 1)
+        pygame.draw.line(screen, color, (ix - 11, iy), (ix + 11, iy), 1)
+        pygame.draw.line(screen, color, (ix, iy - 11), (ix, iy + 11), 1)
+
+
+def draw_target_crosshair(screen, x, y, color=HD_CYAN):
+    ix, iy = int(x), int(y)
+    pygame.draw.circle(screen, color, (ix, iy), 14, 1)
+    pygame.draw.circle(screen, color, (ix, iy), 4, 1)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        pygame.draw.line(screen, color, (ix + dx * 8, iy + dy * 8), (ix + dx * 22, iy + dy * 22), 1)
+
+
+def _get_glow(radius):
+    key = int(radius)
+    if key not in _GLOW_CACHE:
+        s = pygame.Surface((key * 2, key * 2)).convert()
+        for i in range(key, 0, -2):
+            k = (1.0 - i / float(key)) ** 1.6
+            pygame.draw.circle(s, (int(150 * k), int(72 * k), int(20 * k)), (key, key), i)
+        _GLOW_CACHE[key] = s
+    return _GLOW_CACHE[key]
+
+
+def _build_smoke_puffs():
+    puffs = []
+    for rad in (10, 20, 32, 46, 62):
+        row = []
+        for alpha_scale in (1.0, 0.72, 0.48, 0.26):
+            s = pygame.Surface((rad * 2, rad * 2), pygame.SRCALPHA)
+            for i in range(rad, 0, -2):
+                k = (1.0 - i / float(rad)) ** 1.4
+                a = int(255 * alpha_scale * 0.40 * k)
+                pygame.draw.circle(s, (228, 232, 238, a), (rad, rad), i)
+            row.append(s)
+        puffs.append(row)
+    return puffs
+
+
+def update_smoke(rocket, thrust_cmd):
+    """Advance the visual-only smoke particles and spawn new puffs near the ground."""
+    for p in _SMOKE:
+        p[0] += p[2] * DT
+        p[1] += p[3] * DT
+        p[2] *= (1.0 - 1.6 * DT)
+        p[3] = p[3] * (1.0 - 1.0 * DT) - 6.0 * DT
+        p[4] -= DT
+    if _SMOKE:
+        _SMOKE[:] = [p for p in _SMOKE if p[4] > 0.0]
+
+    alt = max(0.0, GROUND_Y - ROCKET_HALF_HEIGHT - rocket["y"])
+    if thrust_cmd > 0.05 and rocket["status"] == "FLYING" and alt < 240.0:
+        near = 1.0 - alt / 240.0
+        count = 1 + int(thrust_cmd * 2.5 * near) + (1 if near > 0.6 else 0)
+        for _ in range(count):
+            side = -1.0 if _VIS_RNG.random() < 0.5 else 1.0
+            life = _VIS_RNG.uniform(0.55, 1.35) * (0.7 + 0.5 * near)
+            _SMOKE.append([
+                rocket["x"] + _VIS_RNG.uniform(-14.0, 14.0),
+                GROUND_Y - _VIS_RNG.uniform(2.0, 10.0),
+                side * _VIS_RNG.uniform(30.0, 130.0) * (0.4 + near) + rocket["vx"] * 0.15,
+                -_VIS_RNG.uniform(4.0, 26.0) * (0.5 + near),
+                life,
+                life,
+                _VIS_RNG.choice([1, 1, 2, 2, 3]),
+            ])
+        if len(_SMOKE) > 120:
+            del _SMOKE[: len(_SMOKE) - 120]
+
+
+def draw_smoke(screen):
+    global _SMOKE_PUFFS
+    if not _SMOKE:
+        return
+    if _SMOKE_PUFFS is None:
+        _SMOKE_PUFFS = _build_smoke_puffs()
+    for p in _SMOKE:
+        frac = max(0.0, min(1.0, p[4] / p[5]))
+        age = 1.0 - frac
+        idx = min(len(_SMOKE_PUFFS) - 1, p[6] + int(age * 2.2))
+        alpha_idx = min(3, int(age * 4.0))
+        puff = _SMOKE_PUFFS[idx][alpha_idx]
+        screen.blit(puff, (int(p[0] - puff.get_width() / 2), int(p[1] - puff.get_height() / 2)))
+
+
+def _build_rocket_sprite():
+    """Build the 2x supersampled detail sprite once (upright, centered on rocket center)."""
+    ss = 2
+    lx_min, lx_max = -34.0, 34.0
+    ly_min, ly_max = -36.0, 44.0
+    w = int((lx_max - lx_min) * ss)
+    h = int((ly_max - ly_min) * ss)
+    cx = (0.0 - lx_min) * ss
+    cy = (0.0 - ly_min) * ss
+
+    ys, xs = np.mgrid[0:h, 0:w]
+    lx = (xs + 0.5 - cx) / ss
+    ly = (ys + 0.5 - cy) / ss
+
+    hw = np.zeros_like(lx)
+    nose = (ly >= -29.0) & (ly < -13.0)
+    body = (ly >= -13.0) & (ly < 21.0)
+    hw[nose] = 12.0 * (ly[nose] + 29.0) / 16.0
+    hw[body] = 12.0
+    inside = (hw > 0.0) & (np.abs(lx) <= hw)
+    t = np.clip((lx + hw) / np.maximum(2.0 * hw, 1e-6), 0.0, 1.0)
+    lit = 0.40 + 0.60 * np.exp(-((t - 0.30) / 0.34) ** 2)
+
+    r = 148.0 + 107.0 * lit
+    g = 160.0 + 95.0 * lit
+    b = 178.0 + 77.0 * lit
+    nose_m = nose & inside
+    r[nose_m] *= 0.80
+    g[nose_m] *= 0.82
+    b[nose_m] *= 0.86
+    band = np.zeros_like(lx, dtype=bool)
+    for by in (-13.0, -5.0, 3.0, 11.0, 20.0):
+        band |= inside & (np.abs(ly - by) < 0.9)
+    r[band] *= 0.56
+    g[band] *= 0.58
+    b[band] *= 0.62
+
+    rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    rgba[..., 0][inside] = np.clip(r[inside], 0, 255).astype(np.uint8)
+    rgba[..., 1][inside] = np.clip(g[inside], 0, 255).astype(np.uint8)
+    rgba[..., 2][inside] = np.clip(b[inside], 0, 255).astype(np.uint8)
+    rgba[..., 3][inside] = 255
+    surf = pygame.image.frombuffer(rgba.tobytes(), (w, h), "RGBA").copy()
+
+    def P(lx_, ly_):
+        return (cx + lx_ * ss, cy + ly_ * ss)
+
+    # Engine bell
+    pygame.draw.polygon(surf, (58, 66, 82), [P(-7, 18), P(7, 18), P(10, 27), P(-10, 27)])
+    pygame.draw.polygon(surf, (108, 120, 140), [P(-7, 18), P(-2, 18), P(-4, 27), P(-10, 27)])
+    pygame.draw.line(surf, (176, 188, 208), P(-10, 27), P(10, 27), 2)
+
+    # Far legs
+    for s in (-1, 1):
+        pygame.draw.line(surf, (78, 90, 114), P(s * 6, 6), P(s * 17, 25), 3)
+
+    # Near legs: strut, highlight, brace, foot pads with thickness
+    for s in (-1, 1):
+        pygame.draw.line(surf, (110, 124, 150), P(s * 10, 9), P(s * 23, 27), 4)
+        pygame.draw.line(surf, (204, 213, 230), P(s * 10, 8), P(s * 23, 26), 1)
+        pygame.draw.line(surf, (110, 124, 150), P(s * 11, 19), P(s * 18, 20), 2)
+        pygame.draw.polygon(surf, (238, 242, 248), [P(s * 18, 25), P(s * 28, 25), P(s * 29, 27), P(s * 19, 27)])
+        pygame.draw.polygon(surf, (120, 134, 160), [P(s * 19, 27), P(s * 29, 27), P(s * 28, 30), P(s * 20, 30)])
+
+    # Hull outline
+    outline = [(0, -29), (-8.6, -13), (-12, 2), (-12, 21), (12, 21), (12, 2), (8.6, -13)]
+    pygame.draw.aalines(surf, (132, 148, 176), True, [P(*p) for p in outline])
+
+    # Porthole and highlight
+    wx, wy = P(0, -3)
+    pygame.draw.circle(surf, (132, 148, 176), (int(wx), int(wy)), 8)
+    pygame.draw.circle(surf, (36, 60, 92), (int(wx), int(wy)), 6)
+    pygame.draw.circle(surf, (130, 195, 255), (int(wx - 2), int(wy - 2)), 2)
+    return surf
+
+
+def draw_rocket_real(screen, rocket, thrust_cmd, go_around_active, ms):
+    """Detailed display-only rocket: pre-rendered sprite, layered plume, glow, embers."""
+    global _ROCKET_SPRITE
+    if _ROCKET_SPRITE is None:
+        _ROCKET_SPRITE = _build_rocket_sprite()
+    cx, cy = rocket["x"], rocket["y"]
+    a = rocket["angle"]
+    cos_a, sin_a = math.cos(a), math.sin(a)
+
+    def rot(px, py):
+        return (cx + px * cos_a - py * sin_a, cy + px * sin_a + py * cos_a)
+
+    # Altitude-scaled ground shadow
+    alt = max(0.0, GROUND_Y - ROCKET_HALF_HEIGHT - cy)
+    sc = max(0.24, min(1.0, 1.0 - alt / 470.0))
+    sw, sh = max(2, int(150 * sc)), max(2, int(24 * sc))
+    screen.blit(pygame.transform.scale(_get_shadow(), (sw, sh)), (int(cx - sw / 2), int(PAD_TOP_Y - sh / 2 + 2)))
+
+    if thrust_cmd > 0.05:
+        flick = 1.0 + 0.09 * math.sin(ms * 0.047) + 0.05 * math.sin(ms * 0.113)
+        length = (16 + 36 * thrust_cmd) * flick
+        gx, gy = rot(0, 34)
+        glow = _get_glow(int(16 + 14 * thrust_cmd))
+        screen.blit(glow, (int(gx - glow.get_width() / 2), int(gy - glow.get_height() / 2)), special_flags=pygame.BLEND_RGB_ADD)
+        for half, frac, col in ((9, 1.0, (232, 82, 24)), (7, 0.78, (255, 140, 36)), (5, 0.54, (255, 206, 80)), (3, 0.30, (255, 246, 200))):
+            tip = 27 + length * frac
+            pygame.draw.polygon(screen, col, [
+                rot(-half * 0.8, 27), rot(half * 0.8, 27),
+                rot(half, 27 + length * frac * 0.25), rot(0, tip), rot(-half, 27 + length * frac * 0.25),
+            ])
+        if thrust_cmd > 0.5:
+            for frac in (0.36, 0.60):
+                y = 27 + length * frac
+                pygame.draw.polygon(screen, (255, 250, 220), [rot(0, y - 3), rot(3, y), rot(0, y + 3), rot(-3, y)])
+
+    for p in _EMBERS:
+        k = max(0.0, min(1.0, p[4] / 0.42))
+        col = (255, int(110 + 120 * k), int(36 + 80 * k))
+        rad = max(1, int(round(p[5] * 0.6)))
+        pygame.draw.circle(screen, col, (int(p[0]), int(p[1])), rad)
+
+    img = pygame.transform.rotozoom(_ROCKET_SPRITE, -math.degrees(a), 0.5)
+    screen.blit(img, img.get_rect(center=(int(round(cx)), int(round(cy)))))
+
+    # Dynamic hull stripe (blue normally, amber in a go-around)
+    stripe = AMBER if go_around_active else ACCENT_BLUE
+    pygame.draw.polygon(screen, stripe, [rot(-11.5, 8), rot(11.5, 8), rot(11.5, 11), rot(-11.5, 11)])
+
+
+def draw_camera_scene(screen, cam_surface, rocket, thrust_cmd, go_around_active, ms, waypoints, pad_target_x, route_start):
+    screen.blit(cam_surface, (0, 0))
+    for tr in _PAST_TRAILS:
+        if len(tr) >= 2:
+            pygame.draw.lines(screen, (52, 104, 196), False, tr, 1)
+    target_pt = (pad_target_x, GROUND_Y - ROCKET_HALF_HEIGHT)
+    draw_route(screen, waypoints, route_start, target_pt)
+
+    trail = rocket["trail"]
+    for i in range(1, len(trail)):
+        k = i / float(len(trail))
+        col = _lerp_color((36, 86, 156), (150, 215, 255), k)
+        pygame.draw.line(screen, col, trail[i - 1], trail[i], 1 + int(2 * k))
+
+    draw_target_crosshair(screen, pad_target_x, PAD_TOP_Y)
+    draw_smoke(screen)
+    draw_rocket_real(screen, rocket, thrust_cmd, go_around_active, ms)
+
+
+def draw_counter_badge(screen, font_small, flights, landed):
+    global _COUNTER_CACHE
+    if _COUNTER_CACHE is None:
+        _COUNTER_CACHE = _hd_panel(150, 56, 8)
+    screen.blit(_COUNTER_CACHE, (12, 410))
+    screen.blit(font_small.render(f"{flights:2d} TEST FLIGHTS", True, WHITE), (24, 420))
+    screen.blit(font_small.render(f"{landed:2d} LANDED", True, LIME), (24, 438))
+
+
 def reset_rocket(randomize=True):
     if randomize:
         x = random.uniform(140.0, WIDTH - 140.0)
@@ -889,6 +1268,18 @@ def main():
     rocket = reset_rocket(randomize=randomize_drops)
     reset_controllers()
 
+    # Camera overlay + waypoint route state (visual and guidance target only)
+    camera_mode = False
+    camera = None
+    cam_surface = None
+    last_marker_x = None
+    pad_target_x = float(PAD_X)
+    waypoints = []
+    gate_idx = 0
+    route_start = (rocket["x"], rocket["y"])
+    trail_dev = (0.0, 0.0, 0)
+    frame_count = 0
+
     kf_x = AxisKalman1D(rocket["x"], rocket["vx"], process_noise=14.0, meas_noise=6.0)
     kf_y = AxisKalman1D(rocket["y"], rocket["vy"], process_noise=14.0, meas_noise=6.0)
 
@@ -938,6 +1329,8 @@ def main():
                     reset_controllers()
                     reset_vision_filter()
                     reset_filters()
+                    gate_idx = 0
+                    route_start = (rocket["x"], rocket["y"])
                     go_around_active = False
                     go_around_cooldown = 0.0
                     wind_accel_x = 0.0
@@ -976,9 +1369,56 @@ def main():
                     show_cv_window = not show_cv_window
                     if not show_cv_window:
                         cv2.destroyAllWindows()
+                elif event.key == pygame.K_k:
+                    if not camera_mode:
+                        if camera is None:
+                            camera = CameraFeed(_parse_camera_source(CAMERA_SOURCE_RAW))
+                        if camera is not None and camera.is_open():
+                            camera_mode = True
+                            last_log_msg = "Camera ON | LMB: add waypoint, RMB: undo, X: clear"
+                        else:
+                            camera = None
+                            last_log_msg = "Camera not found - sim view"
+                    else:
+                        camera_mode = False
+                        last_log_msg = "Camera OFF"
+                        if camera is not None:
+                            camera.close()
+                            camera = None
+                        cam_surface = None
+                elif event.key == pygame.K_x:
+                    waypoints.clear()
+                    gate_idx = 0
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                mx, my = event.pos
+                if event.button == 1 and 0 <= mx <= WIDTH and 0 <= my <= HEIGHT:
+                    waypoints.append((int(mx), int(my)))
+                elif event.button == 3 and waypoints:
+                    waypoints.pop()
+                    gate_idx = min(gate_idx, len(waypoints))
 
         keys = pygame.key.get_pressed()
         thrust_cmd = 0.0
+
+        frame_count += 1
+        if camera_mode and camera is not None:
+            frame_bgr = camera.read()
+            if frame_bgr is not None:
+                canvas_bgr = fit_frame_to_screen(frame_bgr)
+                cam_surface = bgr_to_surface(canvas_bgr)
+                marker_x = detect_marker_x(canvas_bgr)
+                if marker_x is not None:
+                    last_marker_x = marker_x
+
+        if camera_mode:
+            if last_marker_x is not None:
+                pad_target_x = float(last_marker_x)
+            elif waypoints:
+                pad_target_x = float(waypoints[-1][0])
+            else:
+                pad_target_x = WIDTH / 2.0
+        else:
+            pad_target_x = float(PAD_X)
 
         if go_around_cooldown > 0.0:
             go_around_cooldown = max(0.0, go_around_cooldown - DT)
@@ -1002,7 +1442,8 @@ def main():
             kf_x.predict(pred_ax, DT)
             kf_y.predict(pred_ay, DT)
 
-            if vision_guidance and not vision_detected and rocket["y"] < 150.0:
+            cam_fallback = camera_mode and not vision_detected
+            if (vision_guidance and not vision_detected and rocket["y"] < 150.0) or cam_fallback:
                 meas_x = rocket["x"]
                 meas_y = rocket["y"]
                 meas_r = 25.0
@@ -1033,7 +1474,17 @@ def main():
 
             target_y = GROUND_Y - ROCKET_HALF_HEIGHT
             altitude = target_y - est_y
-            dx_to_pad = PAD_X - est_x
+            aim_x = pad_target_x
+            if gate_idx < len(waypoints):
+                gx, gy = waypoints[gate_idx]
+                aim_x = float(gx)
+                if rocket["y"] > gy - 12.0 or (abs(rocket["x"] - gx) < 16.0 and abs(rocket["y"] - gy) < 22.0):
+                    gate_idx += 1
+                    if gate_idx < len(waypoints):
+                        aim_x = float(waypoints[gate_idx][0])
+                    else:
+                        aim_x = pad_target_x
+            dx_to_pad = aim_x - est_x
 
             # Gap between platform top and rocket bottom
             rocket_bottom_y = est_y + ROCKET_HALF_HEIGHT
@@ -1044,7 +1495,7 @@ def main():
                 if go_around_enabled and not go_around_active and go_around_cooldown <= 0.0:
                     t_touch = max(0.05, pad_gap / max(30.0, est_vy))
                     proj_x = est_x + rocket["vx"] * t_touch + 0.5 * active_wind * (t_touch ** 2)
-                    proj_dx = abs(PAD_X - proj_x)
+                    proj_dx = abs(aim_x - proj_x)
                     safe_pad_buffer = (PAD_WIDTH * 0.5) - 14.0  # 56 px safe buffer inside 70 px half-pad
 
                     moving_toward_pad = (dx_to_pad * rocket["vx"]) > 0.0
@@ -1144,7 +1595,7 @@ def main():
             if rocket["y"] + ROCKET_HALF_HEIGHT >= GROUND_Y:
                 rocket["y"] = GROUND_Y - ROCKET_HALF_HEIGHT
                 go_around_active = False
-                on_pad = abs(rocket["x"] - PAD_X) <= (PAD_WIDTH // 2)
+                on_pad = abs(rocket["x"] - pad_target_x) <= (PAD_WIDTH // 2)
                 upright = abs(rocket["angle"]) < 0.25
                 slow_enough = abs(rocket["vy"]) < 120 and abs(rocket["vx"]) < 60
 
@@ -1170,7 +1621,7 @@ def main():
                             "estimator": int(estimator_enabled),
                             "wind_enabled": int(wind_enabled),
                             "sensor_noise": int(sensor_noise),
-                            "final_dx_from_pad": round(rocket["x"] - PAD_X, 2),
+                            "final_dx_from_pad": round(rocket["x"] - pad_target_x, 2),
                             "final_vx": round(rocket["vx"], 2),
                             "final_vy": round(rocket["vy"], 2),
                             "final_angle_deg": round(math.degrees(rocket["angle"]), 2),
@@ -1179,15 +1630,23 @@ def main():
                     )
                     rocket["logged"] = True
                     last_log_msg = f"Logged #{flights}: {rocket['status']} (GA:{rocket['go_arounds']})"
+                    _PAST_TRAILS.append(list(rocket["trail"]))
+                    if len(_PAST_TRAILS) > 60:
+                        del _PAST_TRAILS[0]
 
         # --- CV sensor render (drives vision guidance; keep its pixels stable) ---
-        draw_background(sensor, stars, wind_accel_x, wind_enabled)
+        cam_active = camera_mode and cam_surface is not None
+        if cam_active:
+            sensor.blit(cam_surface, (0, 0))
+        else:
+            draw_background(sensor, stars, wind_accel_x, wind_enabled)
 
         if len(rocket["trail"]) >= 2:
             pygame.draw.lines(sensor, (28, 58, 92), False, rocket["trail"], 4)
             pygame.draw.lines(sensor, TRAIL_COLOR, False, rocket["trail"], 2)
 
-        draw_pad(sensor)
+        if not cam_active:
+            draw_pad(sensor)
         draw_lander(sensor, rocket, thrust_cmd, go_around_active=go_around_active)
 
         if estimator_enabled and rocket["status"] == "FLYING":
@@ -1206,8 +1665,21 @@ def main():
             smooth_y = alpha_pos * raw_y + (1.0 - alpha_pos) * smooth_y
             smooth_vy = alpha_vel * raw_vy + (1.0 - alpha_vel) * smooth_vy
 
+        # --- Trajectory detection (blue trail pixels vs the planned route) ---
+        if cam_active and waypoints and frame_count % 4 == 0:
+            path_pts = []
+            if route_start is not None:
+                path_pts.append(route_start)
+            path_pts.extend((float(w[0]), float(w[1])) for w in waypoints)
+            path_pts.append((pad_target_x, GROUND_Y - ROCKET_HALF_HEIGHT))
+            trail_dev = polyline_deviation(detect_trail_points(sensor), path_pts)
+
         # --- Display render ---
-        hd_scene(screen, stars, rocket, thrust_cmd, go_around_active, wind_accel_x, wind_enabled)
+        update_smoke(rocket, thrust_cmd)
+        if cam_active:
+            draw_camera_scene(screen, cam_surface, rocket, thrust_cmd, go_around_active, pygame.time.get_ticks(), waypoints, pad_target_x, route_start)
+        else:
+            hd_scene(screen, stars, rocket, thrust_cmd, go_around_active, wind_accel_x, wind_enabled, waypoints, pad_target_x, route_start)
         if estimator_enabled and rocket["status"] == "FLYING":
             hd_reticle(screen, int(kf_x.pos), max(10, int(kf_y.pos)))
 
@@ -1215,11 +1687,11 @@ def main():
         mode_label = "AUTOPILOT (PID)" if autopilot else "MANUAL"
         vis_status = "LOCKED" if vision_detected else "SEARCH"
         hud = [
-            f"Mode: {mode_label} | Phase: {phase_label} | CV: {vis_status} | KF: {'ON' if estimator_enabled else 'OFF'}",
+            f"Mode: {mode_label} | Phase: {phase_label} | CV: {vis_status} | KF: {'ON' if estimator_enabled else 'OFF'} | CAM: {'ON' if camera_mode else 'OFF'}",
             f"Flights: {flights} | Landed: {landed_count} | Crashed: {crashed_count} | {last_log_msg}",
-            f"Pos: ({rocket['x'] - PAD_X:6.1f}, {GROUND_Y - ROCKET_HALF_HEIGHT - rocket['y']:5.1f}) | WindAx: {wind_accel_x if wind_enabled else 0.0:6.1f}",
+            f"Pos: ({rocket['x'] - pad_target_x:6.1f}, {GROUND_Y - ROCKET_HALF_HEIGHT - rocket['y']:5.1f}) | WindAx: {wind_accel_x if wind_enabled else 0.0:6.1f} | WP: {gate_idx}/{len(waypoints)} | DEV: {trail_dev[0]:4.1f}px",
             f"Vel: ({rocket['vx']:6.1f}, {rocket['vy']:6.1f}) | Angle: {math.degrees(rocket['angle']):5.1f} deg | GA:{rocket['go_arounds']}",
-            f"[T]Auto [R]Reset [O]GoAround:{'ON' if go_around_enabled else 'OFF'} [V]CV:{'ON' if vision_guidance else 'OFF'} [E]KF:{'ON' if estimator_enabled else 'OFF'} [G]Gust [N]Wind:{'ON' if wind_enabled else 'OFF'} [S]Noise:{'ON' if sensor_noise else 'OFF'}",
+            f"[T]Auto [R]Reset [O]GA:{'ON' if go_around_enabled else 'OFF'} [V]CV:{'ON' if vision_guidance else 'OFF'} [E]KF:{'ON' if estimator_enabled else 'OFF'} [G]Gust [N]Wind:{'ON' if wind_enabled else 'OFF'} [S]Noise:{'ON' if sensor_noise else 'OFF'} [K]Cam",
         ]
         colors = []
         for i in range(len(hud)):
@@ -1240,6 +1712,7 @@ def main():
             colors.append(color)
         hd_hud(screen, font, font_small, hud, colors)
         hd_telemetry(screen, font_small, rocket, thrust_cmd, go_around_active)
+        draw_counter_badge(screen, font_small, flights, landed_count)
 
         pygame.display.flip()
 
@@ -1247,6 +1720,8 @@ def main():
             cv2.imshow("OpenCV Tracker View", cv_debug)
             cv2.waitKey(1)
 
+    if camera is not None:
+        camera.close()
     cv2.destroyAllWindows()
     pygame.quit()
 
