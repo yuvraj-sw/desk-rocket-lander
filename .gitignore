@@ -1,0 +1,23 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches and build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Flight telemetry data (created again on the first landing or crash)
+flight_log.csv
+
+# Local tool metadata
+.freebuff/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
