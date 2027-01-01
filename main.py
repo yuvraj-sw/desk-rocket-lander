@@ -697,15 +697,20 @@ def bgr_to_surface(canvas_bgr):
     return pygame.image.frombuffer(rgb.tobytes(), (WIDTH, HEIGHT), "RGB").copy()
 
 
+MARKER_HSV_LO = (40, 60, 60)
+MARKER_HSV_HI = (92, 255, 255)
+MARKER_MIN_AREA = 60
+
+
 def detect_marker_x(canvas_bgr):
     """Find the green desk marker in a camera frame. Returns its center x or None."""
     hsv = cv2.cvtColor(canvas_bgr, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, np.array([45, 90, 90]), np.array([88, 255, 255]))
+    mask = cv2.inRange(hsv, np.array(MARKER_HSV_LO), np.array(MARKER_HSV_HI))
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
         return None
     largest = max(contours, key=cv2.contourArea)
-    if cv2.contourArea(largest) < 60:
+    if cv2.contourArea(largest) < MARKER_MIN_AREA:
         return None
     x, y, w, h = cv2.boundingRect(largest)
     return float(x + w / 2.0)
@@ -1255,6 +1260,7 @@ def main():
     camera = None
     cam_surface = None
     last_marker_x = None
+    marker_locked = False
     pad_target_x = float(PAD_X)
     waypoints = []
     gate_idx = 0
@@ -1419,7 +1425,8 @@ def main():
                 if placed is not None and (not QUALITY["low"] or frame_count % 3 == 0):
                     placed.move(*anchor.update(canvas_bgr, placed.x, placed.y))
                 marker_x = detect_marker_x(canvas_bgr)
-                if marker_x is not None:
+                marker_locked = marker_x is not None
+                if marker_locked:
                     last_marker_x = marker_x
 
         if camera_mode:
@@ -1710,8 +1717,16 @@ def main():
         phase_label = "GO-AROUND" if go_around_active else rocket["status"]
         mode_label = "AUTOPILOT (PID)" if autopilot else "MANUAL"
         vis_status = "LOCKED" if vision_detected else "SEARCH"
+        if not camera_mode:
+            mrk_status = "MRK: OFF"
+        elif marker_locked:
+            mrk_status = f"MRK: LOCK x={last_marker_x:.0f}"
+        elif last_marker_x is not None:
+            mrk_status = f"MRK: HOLD x={last_marker_x:.0f}"
+        else:
+            mrk_status = "MRK: NONE"
         hud = [
-            f"Mode: {mode_label} | Phase: {phase_label} | CV: {vis_status} | KF: {'ON' if estimator_enabled else 'OFF'} | CAM: {'ON' if camera_mode else 'OFF'}",
+            f"Mode: {mode_label} | Phase: {phase_label} | CV: {vis_status} | KF: {'ON' if estimator_enabled else 'OFF'} | CAM: {'ON' if camera_mode else 'OFF'} | {mrk_status}",
             f"Flights: {flights} | Landed: {landed_count} | Crashed: {crashed_count} | {last_log_msg}",
             f"Pos: ({rocket['x'] - pad_target_x:6.1f}, {plat.y - ROCKET_HALF_HEIGHT - rocket['y']:5.1f}) | WindAx: {wind_accel_x if wind_enabled else 0.0:6.1f} | WP: {gate_idx}/{len(waypoints)} | DEV: {trail_dev[0]:4.1f}px",
             f"Vel: ({rocket['vx']:6.1f}, {rocket['vy']:6.1f}) | Angle: {math.degrees(rocket['angle']):5.1f} deg | GA:{rocket['go_arounds']}",
