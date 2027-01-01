@@ -1,0 +1,102 @@
+pygame-ce 2.5.9 (SDL 2.32.10, Python 3.14.2)
+flight   1: LANDED       frames= 480 sim_s=  8.0 wall_s=   8.5
+flight   2: LANDED       frames=1047 sim_s= 17.4 wall_s=  26.4
+flight   3: LANDED       frames= 502 sim_s=  8.4 wall_s=  34.8
+flight   4: LANDED       frames= 482 sim_s=  8.0 wall_s=  42.7
+flight   5: LANDED       frames=1078 sim_s= 18.0 wall_s=  61.7
+flight   6: LANDED       frames=1072 sim_s= 17.9 wall_s=  81.4
+flight   7: LANDED       frames=1108 sim_s= 18.5 wall_s= 101.7
+flight   8: LANDED       frames= 493 sim_s=  8.2 wall_s= 112.2
+flight   9: LANDED       frames= 501 sim_s=  8.3 wall_s= 121.8
+flight  10: LANDED       frames= 474 sim_s=  7.9 wall_s= 130.6
+flight  11: CRASHED      frames= 477 sim_s=  8.0 wall_s= 139.3
+flight  12: LANDED       frames= 499 sim_s=  8.3 wall_s= 148.0
+flight  13: CRASHED      frames=3529 sim_s= 58.8 wall_s= 212.0
+flight  14: LANDED       frames=1240 sim_s= 20.7 wall_s= 233.8
+flight  15: LANDED       frames= 487 sim_s=  8.1 wall_s= 242.6
+flight  16: LANDED       frames=1055 sim_s= 17.6 wall_s= 263.3
+flight  17: LANDED       frames= 485 sim_s=  8.1 wall_s= 272.2
+flight  18: LANDED       frames= 499 sim_s=  8.3 wall_s= 281.3
+flight  19: LANDED       frames=1613 sim_s= 26.9 wall_s= 311.5
+flight  20: LANDED       frames= 500 sim_s=  8.3 wall_s= 320.3
+flight  21: LANDED       frames= 490 sim_s=  8.2 wall_s= 329.1
+flight  22: LANDED       frames=1059 sim_s= 17.6 wall_s= 349.0
+flight  23: LANDED       frames=1357 sim_s= 22.6 wall_s= 372.8
+flight  24: LANDED       frames=1057 sim_s= 17.6 wall_s= 392.1
+flight  25: LANDED       frames= 492 sim_s=  8.2 wall_s= 400.9
+flight  26: LANDED       frames=1113 sim_s= 18.6 wall_s= 420.8
+flight  27: LANDED       frames=1056 sim_s= 17.6 wall_s= 440.1
+flight  28: LANDED       frames= 490 sim_s=  8.2 wall_s= 448.6
+flight  29: LANDED       frames= 507 sim_s=  8.4 wall_s= 457.9
+flight  30: LANDED       frames=1745 sim_s= 29.1 wall_s= 490.0
+flight  31: LANDED       frames= 479 sim_s=  8.0 wall_s= 498.5
+flight  32: LANDED       frames= 505 sim_s=  8.4 wall_s= 507.7
+flight  33: LANDED       frames=1262 sim_s= 21.0 wall_s= 530.9
+flight  34: LANDED       frames= 499 sim_s=  8.3 wall_s= 540.4
+flight  35: LANDED       frames= 510 sim_s=  8.5 wall_s= 549.8
+flight  36: LANDED       frames= 497 sim_s=  8.3 wall_s= 558.9
+flight  37: LANDED       frames= 492 sim_s=  8.2 wall_s= 567.6
+flight  38: LANDED       frames=1064 sim_s= 17.7 wall_s= 586.6
+flight  39: LANDED       frames= 498 sim_s=  8.3 wall_s= 595.9
+flight  40: LANDED       frames=1070 sim_s= 17.8 wall_s= 616.3
+flight  41: LANDED       frames=1265 sim_s= 21.1 wall_s= 639.7
+flight  42: LANDED       frames= 483 sim_s=  8.1 wall_s= 649.0
+flight  43: LANDED       frames= 509 sim_s=  8.5 wall_s= 658.4
+flight  44: LANDED       frames=1963 sim_s= 32.7 wall_s= 694.3
+flight  45: LANDED       frames=1048 sim_s= 17.5 wall_s= 714.1
+flight  46: LANDED       frames=2274 sim_s= 37.9 wall_s= 754.7
+flight  47: LANDED       frames= 492 sim_s=  8.2 wall_s= 763.5
+flight  48: LANDED       frames= 507 sim_s=  8.4 wall_s= 772.7
+flight  49: LANDED       frames= 491 sim_s=  8.2 wall_s= 782.0
+flight  50: LANDED       frames= 499 sim_s=  8.3 wall_s= 790.9
+flight  51: LANDED       frames=1516 sim_s= 25.3 wall_s= 818.2
+flight  52: LANDED       frames= 497 sim_s=  8.3 wall_s= 827.9
+flight  53: LANDED       frames=2247 sim_s= 37.5 wall_s= 868.9
+flight  54: LANDED       frames= 496 sim_s=  8.3 wall_s= 877.6
+flight  55: LANDED       frames=1670 sim_s= 27.8 wall_s= 908.2
+flight  56: LANDED       frames= 492 sim_s=  8.2 wall_s= 917.2
+flight  57: CRASHED      frames= 559 sim_s=  9.3 wall_s= 927.8
+flight  58: LANDED       frames= 489 sim_s=  8.2 wall_s= 936.8
+flight  59: LANDED       frames= 490 sim_s=  8.2 wall_s= 945.8
+flight  60: LANDED       frames= 473 sim_s=  7.9 wall_s= 954.5
+flight  61: LANDED       frames=1658 sim_s= 27.6 wall_s= 985.4
+flight  62: LANDED       frames= 498 sim_s=  8.3 wall_s= 994.8
+flight  63: LANDED       frames=1607 sim_s= 26.8 wall_s=1024.2
+flight  64: LANDED       frames=1080 sim_s= 18.0 wall_s=1044.1
+flight  65: LANDED       frames= 510 sim_s=  8.5 wall_s=1053.0
+flight  66: LANDED       frames=1052 sim_s= 17.5 wall_s=1072.7
+flight  67: LANDED       frames=1038 sim_s= 17.3 wall_s=1091.2
+flight  68: LANDED       frames=1033 sim_s= 17.2 wall_s=1110.1
+flight  69: LANDED       frames= 479 sim_s=  8.0 wall_s=1118.5
+flight  70: LANDED       frames= 488 sim_s=  8.1 wall_s=1127.1
+flight  71: LANDED       frames=1649 sim_s= 27.5 wall_s=1157.8
+flight  72: LANDED       frames=1047 sim_s= 17.4 wall_s=1178.5
+flight  73: LANDED       frames= 473 sim_s=  7.9 wall_s=1186.8
+flight  74: LANDED       frames= 496 sim_s=  8.3 wall_s=1196.2
+flight  75: LANDED       frames= 495 sim_s=  8.2 wall_s=1205.7
+flight  76: LANDED       frames=1073 sim_s= 17.9 wall_s=1227.5
+flight  77: LANDED       frames=1970 sim_s= 32.8 wall_s=1265.1
+flight  78: LANDED       frames= 486 sim_s=  8.1 wall_s=1274.0
+flight  79: LANDED       frames= 492 sim_s=  8.2 wall_s=1282.9
+flight  80: LANDED       frames= 487 sim_s=  8.1 wall_s=1292.0
+flight  81: LANDED       frames=1601 sim_s= 26.7 wall_s=1322.0
+flight  82: CRASHED      frames=2226 sim_s= 37.1 wall_s=1363.4
+flight  83: LANDED       frames=1154 sim_s= 19.2 wall_s=1385.1
+flight  84: LANDED       frames= 485 sim_s=  8.1 wall_s=1393.6
+flight  85: LANDED       frames= 493 sim_s=  8.2 wall_s=1402.4
+flight  86: LANDED       frames= 503 sim_s=  8.4 wall_s=1411.9
+flight  87: LANDED       frames= 487 sim_s=  8.1 wall_s=1420.7
+flight  88: LANDED       frames= 495 sim_s=  8.2 wall_s=1429.9
+flight  89: LANDED       frames=1030 sim_s= 17.2 wall_s=1449.0
+flight  90: LANDED       frames= 488 sim_s=  8.1 wall_s=1459.0
+flight  91: LANDED       frames=1067 sim_s= 17.8 wall_s=1480.1
+flight  92: LANDED       frames=1026 sim_s= 17.1 wall_s=1499.7
+flight  93: LANDED       frames=1035 sim_s= 17.2 wall_s=1519.0
+flight  94: LANDED       frames=1891 sim_s= 31.5 wall_s=1556.0
+flight  95: LANDED       frames= 493 sim_s=  8.2 wall_s=1565.4
+flight  96: LANDED       frames=1079 sim_s= 18.0 wall_s=1587.2
+flight  97: LANDED       frames= 494 sim_s=  8.2 wall_s=1597.1
+flight  98: LANDED       frames= 491 sim_s=  8.2 wall_s=1606.4
+flight  99: LANDED       frames= 500 sim_s=  8.3 wall_s=1616.2
+flight 100: LANDED       frames=2897 sim_s= 48.3 wall_s=1672.7
+DONE total=100 landed=96 crashed=4 did_not_land=0 wall_s=1672.8

@@ -377,6 +377,23 @@ The tests do not open the game window and do not run a full flight in real
 time. For that, run `python main.py` and watch the HUD and the
 `OpenCV Tracker View` window.
 
+## Test evidence: 100 flights
+
+A 100-flight test was run on the real `main.py` loop (headless) by
+Buffy, the Freebuff coding agent, on the user's Windows laptop on
+2026-01-01. The result was **96 landed, 4 crashed, 0 did not land**.
+Full report and raw logs are on the `test/100-flights` branch, and in
+[TEST_REPORT.md](TEST_REPORT.md):
+
+- `test_logs/100_flights/flight_log_100.csv` - the log written by `main.py`.
+- `test_logs/100_flights/results_100.csv` - outcome table from the driver.
+- `test_logs/100_flights/run100.log` - console output of the run.
+- `test_logs/100_flights/runner.py` - headless driver, so anyone can repeat it.
+
+The 4 crashes: flight 11 (tilt -14.9 deg, past the upright limit),
+flight 57 (vx 63.81 px/s, past the 60 px/s limit), and flights 13 and 82
+(off the pad by 209 px and 165 px after all 3 go-arounds were used in wind).
+
 ## License
 
 MIT License. See the [LICENSE](LICENSE) file for the full text.
