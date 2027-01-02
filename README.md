@@ -394,6 +394,30 @@ The 4 crashes: flight 11 (tilt -14.9 deg, past the upright limit),
 flight 57 (vx 63.81 px/s, past the 60 px/s limit), and flights 13 and 82
 (off the pad by 209 px and 165 px after all 3 go-arounds were used in wind).
 
+## Test evidence: 60 flights by Claude (25 s cap)
+
+A separate 60-flight test on the new version was run by Claude (Anthropic's
+coding agent), with each flight capped at 25 s. The user asked for these
+results to be included here. There are no raw logs for it in this repo.
+
+| Autopilot test | Flights started | Landed | Crashed | Not down within 25 s |
+| --- | --- | --- | --- | --- |
+| New version | 60 | 50 | 0 | 10 |
+| Old version | 38 | 26 | 4 | 8 |
+
+- On the new version with the default pad, every flight that touched down
+  landed safely (50 of 60).
+- About 1 in 6 new-version flights had not touched down when the test reset
+  them at 25 s. The cause was not checked yet.
+- The two versions did not face the same wind, so do not read too much into
+  the gap.
+- Camera mode: 5 of 6 landed on a synthetic video, and 5 of 5 landed on
+  platforms placed in the simulator. The real webcam was not tested.
+- Left to do: find out why some flights take more than 25 s, then test with
+  the real webcam.
+
+More details are in [TEST_REPORT.md](TEST_REPORT.md).
+
 ## License
 
 MIT License. See the [LICENSE](LICENSE) file for the full text.

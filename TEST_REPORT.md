@@ -157,3 +157,38 @@ python runner.py
 
 It writes `flight_log_<N>.csv` and `results_<N>.csv` in its own folder and
 does not touch your `flight_log.csv`.
+
+## Separate test by Claude (25 s cap)
+
+This section is from a different test, run by **Claude** (Anthropic's coding
+agent), not by Buffy. The user asked for these numbers to be added here.
+There are no raw logs for this test in this repo.
+
+Claude first ran 13 flights, which was too few to answer the question, then
+ran a bigger batch with each flight capped at 25 s:
+
+| Autopilot test | Flights started | Landed | Crashed | Not down within 25 s |
+| --- | --- | --- | --- | --- |
+| New version | 60 | 50 | 0 | 10 |
+| Old version | 38 | 26 | 4 | 8 |
+
+- On the new version with the default pad, every flight that touched down
+  landed safely (50 landed, 0 crashed).
+- About 1 in 6 new-version flights (10 of 60) had not touched down when the
+  test reset them at 25 s. The reason was not checked.
+- The two versions did not face the same wind, so the gap between them is not
+  a clean comparison.
+- Camera mode: in an earlier run with a synthetic video, 5 of 6 landed and 1
+  crashed. On 5 platforms placed in the simulator, all 5 landed. The real
+  webcam was not tested.
+- Left to do: find out why some flights take more than 25 s, then test with
+  the real webcam.
+
+How the landing works (from Claude's notes): one PID controller tilts the
+rocket toward the pad, and another sets thrust to control descent speed. A
+Kalman filter smooths position and speed. If the rocket is low and badly
+lined up, it climbs and tries again, up to 3 times per flight. To touch down
+safely it must hit the deck with tilt under about 14 deg, vertical speed
+under 120 px/s, and sideways speed under 60 px/s.
+
+Run `python analyze_log.py` after your own flights to get your landing rate.
