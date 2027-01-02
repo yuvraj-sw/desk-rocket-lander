@@ -126,8 +126,8 @@ What went wrong in each case:
 ### Flight 82 - crashed off the pad after 3 go-arounds
 
 - Simulated time: 37.1 s. Go-arounds: 3 (the maximum allowed).
-- Pad error **+164.69 px**, outside the pad limit. Max wind: 94.55 px/s^2,
-  the strongest wind gust in the whole run.
+- Pad error **+164.69 px**, outside the pad limit. Max wind: 94.55 px/s^2
+  (the run's highest was 94.98 px/s^2, on flight 55).
 - Final speeds: vx -9.22 px/s, vy 22.37 px/s, tilt -3.44 deg (fine).
 - Like flight 13, it used all 3 go-arounds and could not get back over the
   pad before touching down. It landed about 165 px right of the pad.
@@ -139,7 +139,7 @@ What went wrong in each case:
 | 11 | Tilt limit | On pad, slow, but tilted -14.9 deg (limit 14.3 deg). |
 | 13 | Off pad | 3 go-arounds used, touched down 209 px left of pad. |
 | 57 | Horizontal speed | On pad, but vx 63.81 px/s (limit 60). |
-| 82 | Off pad | 3 go-arounds used, touched down 165 px right of pad under the strongest wind (94.55 px/s^2). |
+| 82 | Off pad | 3 go-arounds used, touched down 165 px right of pad under strong wind (94.55 px/s^2). |
 
 So all 4 crashes are real failures of the landing checks under wind, not
 setup errors: one tilt, one sideways speed, and two off-pad landings after the
