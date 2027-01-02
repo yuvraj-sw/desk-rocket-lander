@@ -3,7 +3,7 @@
 ## Who ran this test
 
 This test was run by **Buffy, the Freebuff coding agent**, on the user's own
-Windows laptop on 2026-01-01, at the user's request.
+Windows laptop on 2027-01-01, at the user's request.
 
 I ran the real `main.py` game loop for 100 flights, collected the logs, and
 wrote this report. I am stating this openly so nobody thinks the numbers were

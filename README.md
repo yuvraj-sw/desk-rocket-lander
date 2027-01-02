@@ -381,7 +381,7 @@ time. For that, run `python main.py` and watch the HUD and the
 
 A 100-flight test was run on the real `main.py` loop (headless) by
 Buffy, the Freebuff coding agent, on the user's Windows laptop on
-2026-01-01. The result was **96 landed, 4 crashed, 0 did not land**.
+2027-01-01. The result was **96 landed, 4 crashed, 0 did not land**.
 Full report and raw logs are on the `test/100-flights` branch, and in
 [TEST_REPORT.md](TEST_REPORT.md):
 
